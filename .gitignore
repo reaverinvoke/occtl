@@ -1,0 +1,12 @@
+# secretos y estado local: nunca al repo
+bin/
+state/
+*.pid
+*.log
+wgcf-account.toml
+wgcf-profile.conf
+torrc
+tor-data/
+frontend/dist/
+build/
+node_modules/
