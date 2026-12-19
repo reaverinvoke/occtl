@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>occtl — OpenCode egress</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>occtl</h1>
+  <div class="subtitle">controla cómo corre opencode y qué red usa</div>
+  <div id="modeBadge" class="badge">—</div>
+</header>
+
+<main>
+  <nav>
+    <button class="tab active" data-tab="panel">Panel</button>
+    <button class="tab" data-tab="warp">WARP</button>
+    <button class="tab" data-tab="tor">Tor</button>
+    <button class="tab" data-tab="logs">Logs</button>
+    <button class="tab" data-tab="doctor">Doctor</button>
+    <button class="tab" data-tab="config">Config</button>
+  </nav>
+
+  <!-- PANEL -->
+  <section id="panel" class="active">
+    <div class="card">
+      <h2>Egreso</h2>
+      <div class="modes">
+        <button data-mode="direct">Directo</button>
+        <button data-mode="warp">WARP</button>
+        <button data-mode="tor">Tor</button>
+        <button data-mode="custom">Custom</button>
+      </div>
+      <div id="egressInfo" class="mono small">…</div>
+      <div class="row">
+        <input id="customProxy" placeholder="socks5://host:puerto o http://host:puerto">
+        <button id="btnProbe">Probar egress</button>
+      </div>
+      <div id="probeOut" class="mono small"></div>
+    </div>
+
+    <div class="card">
+      <h2>opencode</h2>
+      <div class="row">
+        <input id="cwd" placeholder="carpeta de trabajo">
+        <input id="ocArgs" placeholder="args extra (ej: serve)">
+        <button id="btnLaunch">Abrir</button>
+      </div>
+      <div id="ocInfo" class="mono small">…</div>
+      <div class="row">
+        <label><input type="checkbox" id="autoCwd" checked> usar carpeta actual</label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Router local</h2>
+      <div id="routerInfo" class="mono small">…</div>
+    </div>
+  </section>
+
+  <!-- WARP -->
+  <section id="warp">
+    <div class="card">
+      <h2>Servicios WARP</h2>
+      <div class="row">
+        <input id="newWarpName" placeholder="nombre (ej: salida-4)">
+        <button id="btnWarpAdd">Crear</button>
+        <button id="btnWarpRefresh">Refrescar</button>
+      </div>
+      <table id="warpTable"><thead>
+        <tr><th>nombre</th><th>puerto</th><th>estado</th><th>acciones</th></tr>
+      </thead><tbody></tbody></table>
+      <p class="small">Cada servicio = cuenta Cloudflare propia (wgcf) + túnel userspace (wireproxy) + instancia opencode aislada. Distinta IPv6 /64 cada uno.</p>
+    </div>
+  </section>
+
+  <!-- TOR -->
+  <section id="tor">
+    <div class="card">
+      <h2>Tor embebido</h2>
+      <div class="row">
+        <button id="btnTorOn">Subir</button>
+        <button id="btnTorOff">Bajar</button>
+        <button id="btnTorRotate">Rotar circuito</button>
+      </div>
+      <div id="torInfo" class="mono small">…</div>
+      <p class="small">El gateway de OpenCode suele rechazar exits de Tor; queda como opción y para diagnóstico.</p>
+    </div>
+  </section>
+
+  <!-- LOGS -->
+  <section id="logs">
+    <div class="card">
+      <h2>Logs</h2>
+      <div class="row">
+        <button data-log="main" class="logBtn active">occtl</button>
+        <button data-log="tor" class="logBtn">tor</button>
+        <button id="btnLogsRefresh">Refrescar</button>
+      </div>
+      <pre id="logOut">…</pre>
+    </div>
+  </section>
+
+  <!-- DOCTOR -->
+  <section id="doctor">
+    <div class="card">
+      <h2>Diagnóstico</h2>
+      <button id="btnDoctor">Correr doctor</button>
+      <div id="doctorOut"></div>
+    </div>
+  </section>
+
+  <!-- CONFIG -->
+  <section id="config">
+    <div class="card">
+      <h2>Config</h2>
+      <table id="configTable"><tbody></tbody></table>
+      <p class="small">Los cambios tocan ~/.local/state/occtl/config.json.</p>
+    </div>
+  </section>
+</main>
+
+<footer>occtl v0.1 — clean-room de las ideas de OpenCode-Unlimited (referencia), en Go + Wails v2</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
