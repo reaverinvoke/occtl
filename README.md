@@ -126,3 +126,14 @@ webkit2gtk-4.0/4.1). El frontend es vanilla JS/CSS sin build step, así que
 ## Licencia
 
 MIT.
+
+## Build de la GUI sin gtk/webkit instalados (sandbox)
+
+`scripts/build-gui.sh` reproduce el build que se verificó en el sandbox:
+extrae los .dev de gtk3/webkit2gtk a un prefijo local (`/tmp/gtklocal`),
+shimea pkg-config 4.1→4.0 y compila con `-tags desktop,production`. El
+binario resultante abre ventana real (verificado en Xvfb: el stack llega a
+`SetupWebview`); solo el proceso auxiliar `WebKitNetworkProcess` del sandbox
+no encuentra ruta — en una máquina con `libwebkit2gtk-4.x` instalado corre
+normal. Con las deps del sistema, el build es el estándar: `wails build` o
+`go build -tags desktop,production ./cmd/occtl-gui`.
