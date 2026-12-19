@@ -1,0 +1,18 @@
+{
+  "$schema": "https://wails.io/schemas.json.v2",
+  "name": "occtl",
+  "outputfilename": "occtl-gui",
+  "frontend:install": "",
+  "frontend:build": "",
+  "frontend:dev:watcher": "",
+  "frontend:dev:serverUrl": "",
+  "author": {
+    "name": "occtl",
+    "email": ""
+  },
+  "info": {
+    "productName": "occtl",
+    "productVersion": "0.1.0",
+    "comments": "Controla cómo corre opencode y qué red usa: egress direct/WARP/gg/Tor, router local y plugin de subcomandos."
+  }
+}
