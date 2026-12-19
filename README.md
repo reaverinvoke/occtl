@@ -4,6 +4,8 @@ Controla cómo corre **opencode** y qué red usa: una app de escritorio en Go +
 **Wails v2** con un CLI (`occtl`) y subcomandos **dentro** de la sesión de
 chat de opencode (estilo `pi-bansos`).
 
+Repo: <https://github.com/reaverinvoke/occtl>
+
 > Clean-room de las *ideas* de OpenCode-Unlimited (referencia analizada, nada
 > copiado): egress por modo (direct / WARP / Tor / gg / custom), router local
 > HTTP→SOCKS, WARP por servicio con wgcf+wireproxy, env inyectado solo en el
