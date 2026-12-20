@@ -3,7 +3,11 @@ package router
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -122,4 +126,57 @@ func max(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// TestRouterConnectDirecto: upstream "" (directo) — CONNECT a un server HTTP
+// local y un GET por el túnel. Regresión: antes había un panic (nil deref en
+// raw.Close) y el CONNECT directo ni siquiera estaba implementado (502 fijo).
+func TestRouterConnectDirecto(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "hola-directo")
+	}))
+	defer ts.Close()
+	targetHost := strings.TrimPrefix(ts.URL, "http://")
+
+	rLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	routerPort := rLn.Addr().(*net.TCPAddr).Port
+	rLn.Close()
+
+	r := New(routerPort, nil) // upstream "" = directo
+	l, err := net.Listen("tcp", "127.0.0.1:"+fmt.Sprint(routerPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.listener = l
+	go r.serveLoop()
+	defer r.Stop()
+
+	c, err := net.DialTimeout("tcp", "127.0.0.1:"+fmt.Sprint(routerPort), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", targetHost, targetHost)
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(line) < 12 || line[:12] != "HTTP/1.1 200" {
+		t.Fatalf("CONNECT directo no dio 200: %q", line)
+	}
+	br.ReadString('\n') // fin de headers
+
+	fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", targetHost)
+	c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	data, err := io.ReadAll(br)
+	if err != nil && len(data) == 0 {
+		t.Fatalf("GET por el túnel falló: %v", err)
+	}
+	if !strings.Contains(string(data), "hola-directo") {
+		t.Fatalf("respuesta inesperada por el túnel: %q", data[:max(len(data), 0)])
+	}
 }

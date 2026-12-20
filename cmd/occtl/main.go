@@ -218,7 +218,12 @@ func doWarp(a *app.App, args []string) {
 		}
 		ok("warp %s creado (puerto %d)", svc.Name, svc.Port)
 	case "list":
-		for _, s := range a.Mgr.WarpList() {
+		svcs := a.Mgr.WarpList()
+		if len(svcs) == 0 {
+			fmt.Println("  (sin servicios WARP; crealos con: occtl warp init)")
+			break
+		}
+		for _, s := range svcs {
 			state := "parado"
 			if s["running"].(bool) {
 				state = "corriendo"

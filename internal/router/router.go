@@ -113,9 +113,22 @@ func (r *Router) serveConn(c net.Conn) {
 	}
 	// CONNECT: túnel bidireccional vía el upstream actual.
 	up := r.Upstream()
+	if up == "" {
+		// Directo: dial al target y relay (el caso faltaba: panic nil en raw).
+		d, err := net.DialTimeout("tcp", target, 15*time.Second)
+		if err != nil {
+			r.log.Logf("router: dial directo %s: %v", target, err)
+			httpError(c, 502, "dial directo falló")
+			return
+		}
+		defer d.Close()
+		fmt.Fprint(c, "HTTP/1.1 200 Connection Established\r\n\r\n")
+		relay(c, d)
+		return
+	}
 	raw, err := r.dialUpstream(up)
 	if err != nil {
-		r.log.Logf("router: dial upstream %s: %v", orDefault(up, "directo"), err)
+		r.log.Logf("router: dial upstream %s: %v", up, err)
 		httpError(c, 502, "upstream no disponible")
 		return
 	}
@@ -129,13 +142,9 @@ func (r *Router) serveConn(c net.Conn) {
 	relay(c, raw)
 }
 
-// dialUpstream abre la conexión al upstream ("" = TCP directo al target ya
-// hecho por socksOrPlainHandshake; acá solo conecta al proxy).
+// dialUpstream abre la conexión al upstream proxied (socks5/http). En modo
+// directo ("") serveConn hace el dial al target, acá no se llega.
 func (r *Router) dialUpstream(up string) (net.Conn, error) {
-	if up == "" {
-		// Directo: se resuelve en handshake con net.Dial al target.
-		return nil, nil
-	}
 	u, err := url.Parse(up)
 	if err != nil {
 		return nil, err
@@ -152,19 +161,9 @@ func (r *Router) dialUpstream(up string) (net.Conn, error) {
 }
 
 // socksOrPlainHandshake: si up es socks5h://, hace CONNECT SOCKS al target;
-// si es "" hace dial directo; si es http(s):// deja el túnel al proxy HTTP
-// upstream (la request CONNECT se manda como texto normal).
+// si es http(s):// deja el túnel al proxy HTTP upstream (la request CONNECT
+// se manda como texto normal). El modo directo se maneja en serveConn.
 func socksOrPlainHandshake(up string, raw net.Conn, target string) error {
-	if up == "" {
-		d, _ := net.DialTimeout("tcp", target, 15*time.Second)
-		if d == nil {
-			return fmt.Errorf("dial directo %s", target)
-		}
-		// Robar el conn directo: guardado en una global fea no; devolvemos error
-		// especial. Mejor: manejamos directo aparte (ver serveConn).
-		d.Close()
-		return errDirectoAparte
-	}
 	u, err := url.Parse(up)
 	if err != nil {
 		return err
@@ -184,8 +183,6 @@ func socksOrPlainHandshake(up string, raw net.Conn, target string) error {
 	}
 	return nil
 }
-
-var errDirectoAparte = fmt.Errorf("directo: manejar aparte")
 
 // socksConnect: handshake SOCKS5 completo hacia target a través del conn.
 func socksConnect(c net.Conn, u *url.URL, target string) error {
