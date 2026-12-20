@@ -14,25 +14,32 @@ import (
 	"occtl/internal/app"
 	"occtl/internal/config"
 	"occtl/internal/egress"
+	"occtl/internal/ocman"
 	"occtl/internal/paths"
 	"occtl/internal/xlog"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func usage() {
-	fmt.Print(`occtl - controla cómo corre opencode y qué red usa
+	fmt.Print(`occtl - controla cómo corre tu agente CLI (opencode, pi, oh-my-pi) y qué red usa
+
+Agentes CLI soportados (el egress funciona igual para todos):
+  opencode     opencode2 / opencode (el original)
+  pi           pi de badlogic/pi-mono (Node.js)
+  oh-my-pi     omp, fork batteries-included de pi (can1357/oh-my-pi)
 
 Modos de egress (el mismo concepto de siempre: "por dónde sale el tráfico"):
   direct        tu IP de ISP
   warp          servicio WARP propio (wgcf + wireproxy, IP de Cloudflare)
-  tor           Tor embebido (el gateway de OpenCode suele rechazarlo)
+  tor           Tor embebido (el gateway suele rechazarlo)
   gg            proxy por-comando vía gg (daeuniverse/gg)
   custom        cualquier socks5:// o http:// tuyo
 
 Uso:
-  occtl run [--mode M] [--warp N] [--dry-run] [--] [args opencode...]
-                 abre opencode2 con el egreso elegido (default: el activo)
+  occtl run [--mode M] [--agent A] [--warp N] [--dry-run] [--] [args agente...]
+                 abre el agente con el egreso elegido (default: el activo)
+  occtl agents                     lista agentes soportados y su binario
   occtl egress [direct|warp [N]|tor|custom <url>|gg]
                  cambia el modo persistente (levanta/baja backends)
   occtl warp init [nombres...]      crea servicios WARP (default salida-1..3)
@@ -45,10 +52,13 @@ Uso:
   occtl doctor                      diagnóstico completo
   occtl logs [n]                    últimas n líneas del log (default 80)
   occtl config [get|set <k> <v>]    ver / cambiar config
+                                    (agent, pi_bin, omp_bin, opencode_bin...)
   occtl version | help
 
 Ejemplos:
   occtl egress warp salida-1 && occtl run
+  occtl run --agent pi --mode warp
+  occtl config set agent oh-my-pi
   occtl tor rotate
   occtl gg run --node ss://... curl -s https://cloudflare.com/cdn-cgi/trace
 `)
@@ -78,6 +88,8 @@ func main() {
 	switch cmd {
 	case "run":
 		doRun(a, rest)
+	case "agents":
+		doAgents(a)
 	case "egress":
 		doEgress(a, rest)
 	case "warp":
@@ -108,6 +120,7 @@ func main() {
 func doRun(a *app.App, args []string) {
 	mode := a.Cfg.ResolveMode("")
 	warpName := a.Cfg.WarpDefault
+	agent := a.Cfg.Agent
 	dry := false
 	var ocArgs []string
 	for i := 0; i < len(args); i++ {
@@ -116,6 +129,11 @@ func doRun(a *app.App, args []string) {
 			if i+1 < len(args) {
 				i++
 				mode = config.Mode(args[i])
+			}
+		case "--agent", "-A":
+			if i+1 < len(args) {
+				i++
+				agent = args[i]
 			}
 		case "--warp", "-w":
 			if i+1 < len(args) {
@@ -131,23 +149,40 @@ func doRun(a *app.App, args []string) {
 			ocArgs = append(ocArgs, args[i])
 		}
 	}
+	ag, bin := ocman.ResolveAgent(agent)
 	if dry {
-		fmt.Printf("dry-run: abriría opencode con modo=%s warp=%s cwd=%s args=%v\n",
-			mode, orDefault(warpName, "-"), cwd(), ocArgs)
+		fmt.Printf("dry-run: abriría %s con modo=%s warp=%s cwd=%s args=%v bin=%q\n",
+			ag.ID, mode, orDefault(warpName, "-"), cwd(), ocArgs, bin)
 		return
 	}
-	cwd, _ := os.Getwd()
 	if mode == config.ModeWarp {
 		warpName = orDefault(warpName, a.Cfg.WarpDefault)
 	}
-	res, err := a.Launch(mode, warpName, cwd, ocArgs)
+	res, err := a.Launch(mode, warpName, cwd(), ocArgs, agent)
 	if err != nil {
 		fatal("run: %v", err)
 	}
 	if res.FellBack {
-		fmt.Println("aviso: egress pedido falló; opencode corrió en DIRECTO")
+		fmt.Println("aviso: egress pedido falló; el agente corrió en DIRECTO")
 	}
-	fmt.Printf("opencode terminó (modo=%s egress_ip=%s)\n", res.Mode, orDefault(res.EgressIP, "-"))
+	fmt.Printf("%s terminó (modo=%s egress_ip=%s)\n", res.Agent, res.Mode, orDefault(res.EgressIP, "-"))
+}
+
+// ------------------------------ agents ------------------------------------
+
+func doAgents(a *app.App) {
+	defAg, _ := ocman.ResolveAgent(a.Cfg.Agent)
+	def := defAg.ID
+	fmt.Println("agentes CLI soportados (el egress sirve igual para todos):")
+	for _, s := range ocman.AgentsStatus() {
+		bin := orDefault(s["bin"].(string), "FALTA")
+		mark := ""
+		if s["id"].(string) == def {
+			mark = "  (default)"
+		}
+		fmt.Printf("  %-10s %-10s %s%s\n", s["id"], s["name"], bin, mark)
+	}
+	fmt.Println("(fijar un binario a mano: occtl config set pi_bin <ruta>)")
 }
 
 // ------------------------------ egress ------------------------------------
@@ -372,7 +407,16 @@ func doStatus(a *app.App) {
 	st := a.Status()
 	fmt.Printf("modo     : %s\n", st["mode"])
 	fmt.Printf("router   : 127.0.0.1:%d (up=%v)\n", st["router_port"], st["router_up"])
-	fmt.Printf("opencode : %s\n", orDefault(st["opencode_bin"].(string), "no encontrado"))
+	def := st["agent_default"].(string)
+	fmt.Println("agentes  :")
+	for _, s := range st["agents"].([]map[string]any) {
+		bin := orDefault(s["bin"].(string), "FALTA")
+		mark := ""
+		if s["id"].(string) == def {
+			mark = "  (default)"
+		}
+		fmt.Printf("  %-10s %s%s\n", s["id"], bin, mark)
+	}
 	tor := st["tor"].(egress.Status)
 	fmt.Printf("tor      : running=%v\n", tor.Running)
 	for _, s := range st["warp"].([]map[string]any) {
@@ -417,12 +461,15 @@ func doLogs(args []string) {
 func doConfig(a *app.App, args []string) {
 	if len(args) == 0 || args[0] == "get" {
 		fmt.Printf("mode            = %s\n", a.Cfg.Mode)
+		fmt.Printf("agent           = %s\n", orDefault(a.Cfg.Agent, "(auto: primero instalado)"))
 		fmt.Printf("warp_default    = %s\n", a.Cfg.WarpDefault)
 		fmt.Printf("custom_proxy    = %s\n", a.Cfg.CustomProxy)
 		fmt.Printf("router_port     = %d\n", a.Cfg.RouterPort)
 		fmt.Printf("tor_socks       = %d\n", a.Cfg.TorSocks)
 		fmt.Printf("tor_control     = %d\n", a.Cfg.TorControl)
 		fmt.Printf("opencode_bin    = %s\n", orDefault(a.Cfg.OpenCodeBin, "(auto)"))
+		fmt.Printf("pi_bin          = %s\n", orDefault(a.Cfg.AgentBins["pi"], "(auto)"))
+		fmt.Printf("omp_bin         = %s\n", orDefault(a.Cfg.AgentBins["oh-my-pi"], "(auto)"))
 		fmt.Printf("fallback_direct = %v\n", a.Cfg.FallbackDirect)
 		return
 	}
@@ -435,6 +482,13 @@ func doConfig(a *app.App, args []string) {
 		switch k {
 		case "mode":
 			a.Cfg.Mode = config.Mode(v)
+		case "agent":
+			if v != "" {
+				if _, ok := ocman.AgentByID(v); !ok {
+					fatal("agente desconocido: %s (opencode|pi|oh-my-pi)", v)
+				}
+			}
+			a.Cfg.Agent = v
 		case "warp_default":
 			a.Cfg.WarpDefault = v
 		case "custom_proxy":
@@ -454,6 +508,10 @@ func doConfig(a *app.App, args []string) {
 			}
 		case "opencode_bin":
 			a.Cfg.OpenCodeBin = v
+		case "pi_bin":
+			a.Cfg.SetAgentBin("pi", v)
+		case "omp_bin":
+			a.Cfg.SetAgentBin("oh-my-pi", v)
 		case "fallback_direct":
 			a.Cfg.FallbackDirect = v == "true" || v == "1"
 		default:

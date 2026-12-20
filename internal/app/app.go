@@ -37,9 +37,10 @@ func New() (*App, error) {
 	return &App{Cfg: cfg, Log: log, Mgr: egress.New(cfg, log)}, nil
 }
 
-// LaunchResult es lo que pasó al abrir opencode.
+// LaunchResult es lo que pasó al abrir el agente.
 type LaunchResult struct {
 	Mode      config.Mode `json:"mode"`
+	Agent     string      `json:"agent"`     // id del agente abierto (opencode, pi, oh-my-pi)
 	FellBack  bool        `json:"fell_back"` // true si cayó a direct
 	RouterURL string      `json:"router_url"`
 	EgressIP  string      `json:"egress_ip,omitempty"`
@@ -69,9 +70,10 @@ func (a *App) UpstreamFor(mode config.Mode, warpName string) (string, error) {
 	return "", fmt.Errorf("modo desconocido: %s", mode)
 }
 
-// Launch abre opencode2 en cwd con el egress pedido.
+// Launch abre el agente CLI pedido (opencode, pi, oh-my-pi; "" = default)
+// en cwd con el egress pedido.
 // Con fallback directo cuando el egress pedido no responde y el config lo permite.
-func (a *App) Launch(mode config.Mode, warpName string, cwd string, ocArgs []string) (*LaunchResult, error) {
+func (a *App) Launch(mode config.Mode, warpName string, cwd string, ocArgs []string, agentID string) (*LaunchResult, error) {
 	res := &LaunchResult{Mode: mode}
 	proxy, err := a.UpstreamFor(mode, warpName)
 	if err != nil {
@@ -121,11 +123,24 @@ func (a *App) Launch(mode config.Mode, warpName string, cwd string, ocArgs []str
 		}
 	}
 
-	bin := ocman.Find()
+	ag, bin := ocman.ResolveAgent(agentID)
+	if bin == "" {
+		return nil, fmt.Errorf("%s no encontrado (instalalo en el PATH o fijalo con: occtl config set %s <ruta>)",
+			ag.Name, ag.ConfigKey)
+	}
+	if ag.NodeLike {
+		// Los agentes sobre Node >= 24 solo respetan HTTPS_PROXY con esta
+		// variable; en Bun (opencode) y versiones viejas es inofensiva.
+		if extra == nil {
+			extra = map[string]string{}
+		}
+		extra["NODE_USE_ENV_PROXY"] = "1"
+	}
+	res.Agent = ag.ID
 	env := ocman.Env(routerURL, extra)
 	pid, err := ocman.Run(bin, cwd, env, ocArgs, true)
 	if err != nil {
-		return nil, fmt.Errorf("opencode: %w (bin=%q)", err, bin)
+		return nil, fmt.Errorf("%s: %w (bin=%q)", ag.ID, err, bin)
 	}
 	res.Detail = "pid " + strconv.Itoa(pid)
 
@@ -180,17 +195,20 @@ func (a *App) Status() map[string]any {
 		proxy = ""
 	}
 	rPort, rUp := router.ReadRouterMeta()
+	defAg, _ := ocman.ResolveAgent(a.Cfg.Agent)
 	return map[string]any{
-		"mode":         string(a.Cfg.Mode),
-		"warp_default": a.Cfg.WarpDefault,
-		"router_port":  a.Cfg.RouterPort,
-		"router_up":    router.IsUp(a.Cfg.RouterPort),
-		"router_meta":  map[string]any{"port": rPort, "upstream": rUp},
-		"proxy":        proxy,
-		"bins":         egress.BinStatus(),
-		"opencode_bin": ocman.Find(),
-		"tor":          a.Mgr.TorStatus(),
-		"warp":         a.Mgr.WarpList(),
+		"mode":          string(a.Cfg.Mode),
+		"warp_default":  a.Cfg.WarpDefault,
+		"router_port":   a.Cfg.RouterPort,
+		"router_up":     router.IsUp(a.Cfg.RouterPort),
+		"router_meta":   map[string]any{"port": rPort, "upstream": rUp},
+		"proxy":         proxy,
+		"bins":          egress.BinStatus(),
+		"agents":        ocman.AgentsStatus(),
+		"agent_default": defAg.ID,
+		"opencode_bin":  ocman.FindAgent("opencode"), // compat con UIs viejas
+		"tor":           a.Mgr.TorStatus(),
+		"warp":          a.Mgr.WarpList(),
 	}
 }
 
@@ -209,10 +227,13 @@ func (a *App) Doctor() []map[string]any {
 			add("bin "+n, "warn", "no encontrado (opcional según modo)")
 		}
 	}
-	if p := ocman.Find(); p != "" {
-		add("opencode", "ok", p)
-	} else {
-		add("opencode", "fail", "no encontrado")
+	// Agentes CLI soportados (el egress sirve igual para todos).
+	for _, ag := range ocman.Agents {
+		if p := ocman.FindAgent(ag.ID); p != "" {
+			add("agente "+ag.ID, "ok", p)
+		} else {
+			add("agente "+ag.ID, "warn", "no encontrado (opcional; fijalo con occtl config set "+ag.ConfigKey+" <ruta>)")
+		}
 	}
 	// Router.
 	if router.IsUp(a.Cfg.RouterPort) {

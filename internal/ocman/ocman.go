@@ -15,31 +15,8 @@ import (
 	"occtl/internal/proc"
 )
 
-// Find busca el binario de opencode: config explícita, PATH y candidatos.
-func Find() string {
-	if c, _ := config.Load(); c != nil && c.OpenCodeBin != "" {
-		if st, err := os.Stat(c.OpenCodeBin); err == nil && !st.IsDir() {
-			return c.OpenCodeBin
-		}
-	}
-	for _, name := range []string{"opencode2", "opencode"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return p
-		}
-	}
-	home, _ := os.UserHomeDir()
-	for _, p := range []string{
-		filepath.Join(home, ".local", "bin", "opencode2"),
-		filepath.Join(home, ".local", "bin", "opencode"),
-		"/usr/local/bin/opencode2",
-		"/usr/bin/opencode2",
-	} {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p
-		}
-	}
-	return ""
-}
+// Find es el alias legacy de FindAgent("opencode").
+func Find() string { return FindAgent("opencode") }
 
 // Session describe una sesión de opencode con su egress.
 type Session struct {
@@ -76,11 +53,11 @@ func IsolatedEnvDirs(mode config.Mode, warpName string) (cfgDir, stateDir, dataD
 		filepath.Join(base, "data")
 }
 
-// Run abre opencode en cwd (TUI: stdin del terminal actual) con el env dado.
+// Run abre el agente en cwd (TUI: stdin del terminal actual) con el env dado.
 // Devuelve el PID y espera a que termine si wait=true.
 func Run(bin, cwd string, env []string, args []string, wait bool) (int, error) {
 	if bin == "" {
-		return 0, fmt.Errorf("binario opencode no encontrado (configuralo con occtl config opencode_bin <ruta>)")
+		return 0, fmt.Errorf("binario del agente no encontrado (fijalo con occtl config set <agente>_bin <ruta>)")
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = cwd

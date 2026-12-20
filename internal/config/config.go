@@ -27,41 +27,44 @@ const (
 // WarpService describe un servicio WARP independiente: cuenta, perfil,
 // wireproxy en su propio puerto y entorno aislado de opencode.
 type WarpService struct {
-	Name    string `json:"name"`    // [a-z0-9][a-z0-9-]{0,31}
-	Port    int    `json:"port"`    // puerto HTTP local de wireproxy
-	Account string `json:"account"` // wgcf-account.toml relativo al servicio
-	Profile string `json:"profile"` // wgcf-profile.conf
+	Name    string    `json:"name"`    // [a-z0-9][a-z0-9-]{0,31}
+	Port    int       `json:"port"`    // puerto HTTP local de wireproxy
+	Account string    `json:"account"` // wgcf-account.toml relativo al servicio
+	Profile string    `json:"profile"` // wgcf-profile.conf
 	Created time.Time `json:"created"`
 }
 
 // Config es el estado persistente completo.
 type Config struct {
-	Version   int    `json:"version"`
-	Mode      Mode   `json:"mode"`
-	WarpDefault  string `json:"warp_default"`  // servicio por defecto
-	CustomProxy  string `json:"custom_proxy"`  // socks5:// o http:// manual
-	TorSocks    int  `json:"tor_socks"`      // puerto SOCKS del Tor embebido
-	TorControl  int  `json:"tor_control"`    // puerto de control Tor
-	TorOrPort   int  `json:"tor_or_port"`    // ORPort (relay no-exit)
-	RouterPort  int  `json:"router_port"`    // router HTTP local
-	OpenCodeBin string `json:"opencode_bin"` // binario opencode2 (auto si vacío)
-	ExtraEnv    map[string]string `json:"extra_env,omitempty"` // env adicional para opencode
+	Version     int    `json:"version"`
+	Mode        Mode   `json:"mode"`
+	WarpDefault string `json:"warp_default"` // servicio por defecto
+	CustomProxy string `json:"custom_proxy"` // socks5:// o http:// manual
+	TorSocks    int    `json:"tor_socks"`    // puerto SOCKS del Tor embebido
+	TorControl  int    `json:"tor_control"`  // puerto de control Tor
+	TorOrPort   int    `json:"tor_or_port"`  // ORPort (relay no-exit)
+	RouterPort  int    `json:"router_port"`  // router HTTP local
+	OpenCodeBin string `json:"opencode_bin"` // legacy: override del binario opencode (ver agent_bins)
+	// Soporte multi-agente: el mismo egress sirve para opencode, pi y oh-my-pi.
+	Agent     string            `json:"agent,omitempty"`      // agente default: opencode|pi|oh-my-pi
+	AgentBins map[string]string `json:"agent_bins,omitempty"` // override de binarios por agente (id → ruta)
+	ExtraEnv  map[string]string `json:"extra_env,omitempty"`  // env adicional para el agente
 	// Fallback: si el egress activo falla al abrir opencode, caer a direct.
-	FallbackDirect bool `json:"fallback_direct"`
-	LastEgressIP   string `json:"last_egress_ip,omitempty"`
+	FallbackDirect bool      `json:"fallback_direct"`
+	LastEgressIP   string    `json:"last_egress_ip,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Default devuelve la configuración por defecto.
 func Default() *Config {
 	return &Config{
-		Version:   1,
-		Mode:      ModeDirect,
-		WarpDefault: "salida-1",
-		TorSocks:  9050,
-		TorControl: 9051,
-		TorOrPort:  0, // auto
-		RouterPort: 8899,
+		Version:        1,
+		Mode:           ModeDirect,
+		WarpDefault:    "salida-1",
+		TorSocks:       9050,
+		TorControl:     9051,
+		TorOrPort:      0, // auto
+		RouterPort:     8899,
 		FallbackDirect: true,
 	}
 }
@@ -113,7 +116,7 @@ func WarpServices() ([]WarpService, map[string]*WarpService) {
 		return nil, map[string]*WarpService{}
 	}
 	var idx struct {
-		Version  int          `json:"version"`
+		Version  int           `json:"version"`
 		Services []WarpService `json:"services"`
 	}
 	if json.Unmarshal(raw, &idx) != nil {
@@ -132,8 +135,8 @@ func SaveWarpServices(services []WarpService, defaultName string) error {
 		return err
 	}
 	idx := struct {
-		Version  int          `json:"version"`
-		Default  string       `json:"default"`
+		Version  int           `json:"version"`
+		Default  string        `json:"default"`
 		Services []WarpService `json:"services"`
 	}{1, defaultName, services}
 	raw, err := json.MarshalIndent(idx, "", "  ")
@@ -146,6 +149,18 @@ func SaveWarpServices(services []WarpService, defaultName string) error {
 // RouterURL devuelve la URL del router local (solo HTTP hacia arriba).
 func (c *Config) RouterURL() string {
 	return "http://127.0.0.1:" + strconv.Itoa(c.RouterPort)
+}
+
+// SetAgentBin fija el override de binario de un agente ("" lo saca).
+func (c *Config) SetAgentBin(id, path string) {
+	if c.AgentBins == nil {
+		c.AgentBins = map[string]string{}
+	}
+	if path == "" {
+		delete(c.AgentBins, id)
+		return
+	}
+	c.AgentBins[id] = path
 }
 
 // TorSocksURL del Tor embebido.
@@ -161,4 +176,3 @@ func (c *Config) ResolveMode(m Mode) Mode {
 	}
 	return m
 }
-

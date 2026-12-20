@@ -64,7 +64,7 @@ func main() {
 		fatal("crear %s: %v", plugDir, err)
 	}
 	js := strings.ReplaceAll(pluginJS, "%Q%", quote(occtl))
-plugFile := filepath.Join(plugDir, "occtl-plugin.js")
+	plugFile := filepath.Join(plugDir, "occtl-plugin.js")
 	if err := os.WriteFile(plugFile, []byte(js), 0o644); err != nil {
 		fatal("escribir %s: %v", plugFile, err)
 	}

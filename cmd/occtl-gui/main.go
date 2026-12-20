@@ -16,7 +16,7 @@ var assets embed.FS
 func main() {
 	a := &GUI{}
 	err := wails.Run(&options.App{
-		Title:            "occtl — OpenCode egress",
+		Title:            "occtl — egress de agentes CLI",
 		Width:            980,
 		Height:           680,
 		BackgroundColour: &options.RGBA{R: 24, G: 24, B: 27, A: 1},

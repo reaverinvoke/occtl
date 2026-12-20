@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -178,5 +180,27 @@ func TestRouterConnectDirecto(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "hola-directo") {
 		t.Fatalf("respuesta inesperada por el túnel: %q", data[:max(len(data), 0)])
+	}
+}
+
+// TestRouterMetaRoundtrip: el meta escrito debe ser JSON parseable y leerse
+// igual. Regresión: el raw string con `\n` escribía backslash-n literal y el
+// Unmarshal fallaba siempre — el meta (fuente de verdad del egress entre
+// procesos CLI/GUI) nunca sincronizó.
+func TestRouterMetaRoundtrip(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OCCTL_STATE", dir)
+
+	writeRouterMeta(8899, "socks5://127.0.0.1:9050")
+	port, up := ReadRouterMeta()
+	if port != 8899 || up != "socks5://127.0.0.1:9050" {
+		t.Fatalf("roundtrip: got port=%d up=%q (quería 8899 socks5://127.0.0.1:9050)", port, up)
+	}
+	writeRouterMeta(8899, "")
+	if p, up := ReadRouterMeta(); p != 8899 || up != "" {
+		t.Fatalf("clear: got port=%d up=%q (quería 8899 \"\")", p, up)
 	}
 }

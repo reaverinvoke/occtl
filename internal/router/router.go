@@ -78,6 +78,18 @@ func (r *Router) Upstream() string {
 	return ""
 }
 
+// currentUpstream devuelve el upstream vigente para ATENDER una conexión.
+// El meta es la fuente de verdad compartida: otro proceso occtl (CLI o GUI)
+// puede cambiar el egress mientras este router vive (Apply → SetUpstreamFile);
+// leerlo por conexión hace que el cambio de egress funcione entre procesos.
+// Sin meta (o de otro puerto) cae al valor en memoria.
+func (r *Router) currentUpstream() string {
+	if port, up := ReadRouterMeta(); port == r.port {
+		return up
+	}
+	return r.Upstream()
+}
+
 func (r *Router) serveLoop() {
 	for {
 		conn, err := r.listener.Accept()
@@ -112,7 +124,7 @@ func (r *Router) serveConn(c net.Conn) {
 		return
 	}
 	// CONNECT: túnel bidireccional vía el upstream actual.
-	up := r.Upstream()
+	up := r.currentUpstream()
 	if up == "" {
 		// Directo: dial al target y relay (el caso faltaba: panic nil en raw).
 		d, err := net.DialTimeout("tcp", target, 15*time.Second)
@@ -242,7 +254,7 @@ func socksConnect(c net.Conn, u *url.URL, target string) error {
 // servePlainHTTP: proxy de URL absoluta (GET http://... vía el router).
 func (r *Router) servePlainHTTP(c net.Conn, req *http.Request) {
 	defer c.Close()
-	up := r.Upstream()
+	up := r.currentUpstream()
 	tr := &http.Transport{DisableKeepAlives: true}
 	if up != "" {
 		u, err := url.Parse(up)
@@ -358,7 +370,10 @@ func SetUpstreamFile(port int, proxyURL string) error {
 }
 
 func writeRouterMeta(port int, upstream string) error {
-	raw := []byte(`{"port":` + strconv.Itoa(port) + `,"upstream":` + quoteJSON(upstream) + `}\n`)
+	// OJO: "\n" concatenado (no dentro del raw string) para que el JSON sea
+	// parseable; el literal `\n` escribía una barra + n y Unmarshal fallaba
+	// siempre — el meta nunca sincronizó el egress entre procesos.
+	raw := []byte(`{"port":` + strconv.Itoa(port) + `,"upstream":` + quoteJSON(upstream) + `}` + "\n")
 	return os.WriteFile(paths.RouterMeta(), raw, 0o644)
 }
 

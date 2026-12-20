@@ -3,13 +3,13 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>occtl — OpenCode egress</title>
+<title>occtl — egress de agentes CLI</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <h1>occtl</h1>
-  <div class="subtitle">controla cómo corre opencode y qué red usa</div>
+  <div class="subtitle">controla cómo corre tu agente CLI (opencode, pi, oh-my-pi) y qué red usa</div>
   <div id="modeBadge" class="badge">—</div>
 </header>
 
@@ -42,13 +42,19 @@
     </div>
 
     <div class="card">
-      <h2>opencode</h2>
+      <h2>Agente</h2>
+      <div class="agents" id="agentSel">
+        <button data-agent="opencode">OpenCode</button>
+        <button data-agent="pi">pi</button>
+        <button data-agent="oh-my-pi">oh-my-pi</button>
+      </div>
       <div class="row">
         <input id="cwd" placeholder="carpeta de trabajo">
         <input id="ocArgs" placeholder="args extra (ej: serve)">
         <button id="btnLaunch">Abrir</button>
       </div>
-      <div id="ocInfo" class="mono small">…</div>
+      <div id="agentInfo" class="mono small">…</div>
+      <div id="ocInfo" class="mono small"></div>
       <div class="row">
         <label><input type="checkbox" id="autoCwd" checked> usar carpeta actual</label>
       </div>
@@ -72,7 +78,7 @@
       <table id="warpTable"><thead>
         <tr><th>nombre</th><th>puerto</th><th>estado</th><th>acciones</th></tr>
       </thead><tbody></tbody></table>
-      <p class="small">Cada servicio = cuenta Cloudflare propia (wgcf) + túnel userspace (wireproxy) + instancia opencode aislada. Distinta IPv6 /64 cada uno.</p>
+      <p class="small">Cada servicio = cuenta Cloudflare propia (wgcf) + túnel userspace (wireproxy) + instancia aislada del agente. Distinta IPv6 /64 cada uno.</p>
     </div>
   </section>
 
@@ -122,7 +128,7 @@
   </section>
 </main>
 
-<footer>occtl v0.1 — clean-room de las ideas de OpenCode-Unlimited (referencia), en Go + Wails v2</footer>
+<footer>occtl v0.2 — clean-room de las ideas de OpenCode-Unlimited (referencia), en Go + Wails v2 · agentes: opencode / pi / oh-my-pi</footer>
 
 <script src="app.js"></script>
 </body>

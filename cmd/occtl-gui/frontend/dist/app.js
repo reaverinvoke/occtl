@@ -2,6 +2,7 @@
 // Sin build step: Wails sirve frontend/dist tal cual.
 
 let GUI;
+let agentSel = '';
 async function init() {
   GUI = window.go.main.GUI;
   await refreshAll();
@@ -21,7 +22,14 @@ async function refreshAll() {
     $('#egressInfo').innerHTML =
       `router: <span class="${st.router_up ? 'ok' : 'warn'}">${st.router_up ? 'arriba' : 'abajo'}</span>` +
       ` · 127.0.0.1:${st.router_port}<br>proxy activo: ${esc(st.proxy || 'directo')}`;
-    $('#ocInfo').textContent = 'opencode: ' + (st.opencode_bin || 'no encontrado');
+    $('#ocInfo').textContent = '';
+    // agentes CLI soportados (opencode, pi, oh-my-pi)
+    const agents = st.agents || [];
+    agentSel = st.agent_default || agentSel || (agents[0] && agents[0].id) || 'opencode';
+    document.querySelectorAll('#agentSel button').forEach((b) =>
+      b.classList.toggle('active', b.dataset.agent === agentSel));
+    $('#agentInfo').innerHTML = agents.map((a) =>
+      `<span class="${a.found ? 'ok' : 'warn'}">${esc(a.id)}</span>: ${esc(a.bin || 'FALTA')}`).join(' · ');
     const r = await GUI.RouterInfo();
     $('#routerInfo').innerHTML =
       `puerto ${r.port || '—'} · upstream: ${esc(r.upstream || 'directo')} · ` +
@@ -69,14 +77,21 @@ $('#btnProbe').addEventListener('click', async () => {
   } catch (e) { $('#probeOut').textContent = String(e); }
 });
 
-// ---------- opencode ----------
+// ---------- agente ----------
+document.querySelectorAll('#agentSel button').forEach((b) =>
+  b.addEventListener('click', async () => {
+    agentSel = b.dataset.agent;
+    try { await GUI.SetConfigKV('agent', agentSel); } catch (e) { alert('SetConfigKV: ' + e); }
+    refreshAll();
+  }));
+
 $('#btnLaunch').addEventListener('click', async () => {
   const cwd = $('#autoCwd').checked ? (await GUI.GetConfig()).cwd_hint || '.' : $('#cwd').value.trim();
   const args = $('#ocArgs').value.trim() ? $('#ocArgs').value.trim().split(/\s+/) : [];
-  $('#ocInfo').textContent = 'corriendo opencode… (la ventana abre en tu terminal)';
+  $('#ocInfo').textContent = 'corriendo ' + agentSel + '… (la ventana abre en tu terminal)';
   try {
-    const res = await GUI.Launch('', '', cwd, args);
-    $('#ocInfo').innerHTML = `modo: ${res.Mode}${res.FellBack ? ' <span class="warn">(cayó a directo)</span>' : ''} · ${esc(res.Detail || '')}`;
+    const res = await GUI.Launch('', '', cwd, args, agentSel);
+    $('#ocInfo').innerHTML = `${esc(res.Agent)} · modo: ${res.Mode}${res.FellBack ? ' <span class="warn">(cayó a directo)</span>' : ''} · ${esc(res.Detail || '')}`;
   } catch (e) { $('#ocInfo').innerHTML = `<span class="bad">${esc(String(e))}</span>`; }
 });
 
@@ -166,10 +181,14 @@ $('#btnDoctor').addEventListener('click', async () => {
 function renderConfig(c) {
   const tb = $('#configTable tbody');
   const rows = [
-    ['modo', c.mode], ['warp_default', c.warp_default],
+    ['modo', c.mode], ['agente', c.agent || '(auto: primero instalado)'],
+    ['warp_default', c.warp_default],
     ['router_port', c.router_port], ['tor_socks', c.tor_socks],
     ['tor_control', c.tor_control], ['custom_proxy', c.custom_proxy || ''],
-    ['opencode_bin', c.opencode_bin || '(auto)'], ['fallback_direct', String(c.fallback_direct)],
+    ['opencode_bin', c.opencode_bin || '(auto)'],
+    ['pi_bin', (c.agent_bins && c.agent_bins.pi) || '(auto)'],
+    ['omp_bin', (c.agent_bins && c.agent_bins['oh-my-pi']) || '(auto)'],
+    ['fallback_direct', String(c.fallback_direct)],
   ];
   tb.innerHTML = rows.map(([k, v]) => `<tr><td>${k}</td><td class="mono">${esc(v)}</td></tr>`).join('');
 }

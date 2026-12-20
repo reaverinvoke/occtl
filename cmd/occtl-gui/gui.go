@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"occtl/internal/app"
@@ -69,10 +70,10 @@ func (g *GUI) SwitchMode(mode, warpName string) (map[string]any, error) {
 }
 
 // TorUp / TorDown / TorRotate / TorStatus.
-func (g *GUI) TorUp() (string, error)      { return g.a.Mgr.TorUp() }
-func (g *GUI) TorDown()                    { g.a.Mgr.TorDown() }
-func (g *GUI) TorRotate() error            { return g.a.Mgr.TorRotate() }
-func (g *GUI) TorStatus() egress.Status   { return g.a.Mgr.TorStatus() }
+func (g *GUI) TorUp() (string, error)   { return g.a.Mgr.TorUp() }
+func (g *GUI) TorDown()                 { g.a.Mgr.TorDown() }
+func (g *GUI) TorRotate() error         { return g.a.Mgr.TorRotate() }
+func (g *GUI) TorStatus() egress.Status { return g.a.Mgr.TorStatus() }
 
 // ---------- warp ----------
 
@@ -83,30 +84,39 @@ func (g *GUI) WarpAdd(name string) (map[string]any, error) {
 	}
 	return map[string]any{"name": svc.Name, "port": svc.Port}, nil
 }
-func (g *GUI) WarpUp(name string) (string, error)  { return g.a.Mgr.WarpUp(name) }
-func (g *GUI) WarpDown(name string)                { g.a.Mgr.WarpDown(name) }
-func (g *GUI) WarpRotate(name string) error        { return g.a.Mgr.WarpRotate(name) }
-func (g *GUI) WarpList() []map[string]any          { return g.a.Mgr.WarpList() }
+func (g *GUI) WarpUp(name string) (string, error) { return g.a.Mgr.WarpUp(name) }
+func (g *GUI) WarpDown(name string)               { g.a.Mgr.WarpDown(name) }
+func (g *GUI) WarpRotate(name string) error       { return g.a.Mgr.WarpRotate(name) }
+func (g *GUI) WarpList() []map[string]any         { return g.a.Mgr.WarpList() }
 func (g *GUI) WarpSetDefault(name string) error {
 	g.a.Cfg.WarpDefault = name
 	return g.a.Cfg.Save()
 }
 
-// ---------- opencode ----------
+// ---------- agentes ----------
 
-// Launch abre opencode en cwd con el modo actual.
-func (g *GUI) Launch(mode, warpName, cwd string, ocArgs []string) (*app.LaunchResult, error) {
+// Agents lista los agentes CLI soportados con su binario encontrado.
+func (g *GUI) Agents() []map[string]any { return ocman.AgentsStatus() }
+
+// AgentDefault devuelve el id del agente por defecto (config o el primero
+// instalado).
+func (g *GUI) AgentDefault() string { ag, _ := ocman.ResolveAgent(g.a.Cfg.Agent); return ag.ID }
+
+// ---------- launch ----------
+
+// Launch abre el agente pedido en cwd con el modo actual.
+func (g *GUI) Launch(mode, warpName, cwd string, ocArgs []string, agent string) (*app.LaunchResult, error) {
 	if mode == "" {
 		mode = string(g.a.Cfg.Mode)
 	}
 	if warpName == "" && mode == string(config.ModeWarp) {
 		warpName = g.a.Cfg.WarpDefault
 	}
-	return g.a.Launch(config.Mode(mode), warpName, cwd, ocArgs)
+	return g.a.Launch(config.Mode(mode), warpName, cwd, ocArgs, agent)
 }
 
-// OpenCodeBin devuelve la ruta del binario opencode encontrado.
-func (g *GUI) OpenCodeBin() string { return ocman.Find() }
+// OpenCodeBin devuelve la ruta del binario opencode encontrado (legacy).
+func (g *GUI) OpenCodeBin() string { return ocman.FindAgent("opencode") }
 
 // RouterInfo devuelve puerto + upstream persistido.
 func (g *GUI) RouterInfo() map[string]any {
@@ -122,12 +132,23 @@ func (g *GUI) SetConfigKV(key, value string) error {
 	switch key {
 	case "mode":
 		g.a.Cfg.Mode = config.Mode(value)
+	case "agent":
+		if value != "" {
+			if _, ok := ocman.AgentByID(value); !ok {
+				return fmt.Errorf("agente desconocido: %s (opencode|pi|oh-my-pi)", value)
+			}
+		}
+		g.a.Cfg.Agent = value
 	case "warp_default":
 		g.a.Cfg.WarpDefault = value
 	case "custom_proxy":
 		g.a.Cfg.CustomProxy = value
 	case "opencode_bin":
 		g.a.Cfg.OpenCodeBin = value
+	case "pi_bin":
+		g.a.Cfg.SetAgentBin("pi", value)
+	case "omp_bin":
+		g.a.Cfg.SetAgentBin("oh-my-pi", value)
 	default:
 		if err := setNumeric(g.a.Cfg, key, value); err != nil {
 			return err
