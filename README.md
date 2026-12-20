@@ -11,6 +11,31 @@ Repo: <https://github.com/reaverinvoke/occtl>
 > HTTP→SOCKS, WARP por servicio con wgcf+wireproxy, env inyectado solo en el
 > proceso de opencode. Todo re-escrito en Go desde cero.
 
+## Instalación (release v0.1.0)
+
+Descargá el bundle de tu plataforma desde
+[releases](https://github.com/reaverinvoke/occtl/releases) (trae `occtl`,
+`occtl-plugin`, `README.md` y `LICENSE`):
+
+```bash
+# linux amd64 (arm64, darwin y windows.zip también disponibles)
+curl -L https://github.com/reaverinvoke/occtl/releases/download/v0.1.0/occtl_0.1.0_linux_amd64.tar.gz | tar xz
+install -m755 occtl occtl-plugin ~/.local/bin/    # o /usr/local/bin con sudo
+occtl version
+```
+
+La **GUI** de escritorio va aparte (`occtl-gui_0.1.0_linux_amd64.tar.gz`,
+compilada para linux/amd64) y necesita GTK3 + WebKit2GTK 4.1 del sistema:
+
+```bash
+# Debian 12+ / Ubuntu 24.04+
+sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0
+tar xzf occtl-gui_0.1.0_linux_amd64.tar.gz && ./occtl-gui
+```
+
+Para otras plataformas (o si preferís compilar): `go build -o occtl ./cmd/occtl`
+y para la GUI `scripts/make-gtk-prefix.sh && GTKLOCAL=/tmp/gtklocal scripts/build-gui.sh`.
+
 ## Los modos de egress
 
 | Modo | Qué es | Qué da |

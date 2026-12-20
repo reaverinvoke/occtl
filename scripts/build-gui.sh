@@ -42,11 +42,21 @@ export CGO_CFLAGS="-I$PREFIX/usr/include -I$PREFIX/usr/include/glib-2.0 \
  -I$PREFIX/usr/include/cairo -I$PREFIX/usr/include/harfbuzz \
  -I$PREFIX/usr/include/gdk-pixbuf-2.0 -I$PREFIX/usr/include/pixman-1 \
  -I$PREFIX/usr/include/freetype2 -I$PREFIX/usr/include/cloudproviders"
-export CGO_LDFLAGS="-L$PREFIX/usr/lib/x86_64-linux-gnu -Wl,-rpath,$PREFIX/usr/lib/x86_64-linux-gnu \
- -Wl,-rpath-link,$PREFIX/usr/lib/x86_64-linux-gnu \
+# NO_RPATH=1: para binarios de release (el usuario resuelve GTK desde el
+# sistema). -rpath-link SIEMPRE queda: es solo build-time (ld lo usa para
+# resolver las deps transitivas de webkit, ej. libsecret) y no se incrusta.
+# El -rpath sí se incrusta en el binario, por eso es el que se saca.
+RPATHLINK="-Wl,-rpath-link,$PREFIX/usr/lib/x86_64-linux-gnu"
+RPATH="-Wl,-rpath,$PREFIX/usr/lib/x86_64-linux-gnu"
+[ "${NO_RPATH:-0}" = "1" ] && RPATH=""
+export CGO_LDFLAGS="-L$PREFIX/usr/lib/x86_64-linux-gnu $RPATHLINK $RPATH \
  -lmount -lselinux -lpcre2-8 -lffi -lsysprof-capture-4"
 
 cd "$ROOT"
-go build -tags desktop,production -o "$OUT" ./cmd/occtl-gui
+# -linkmode external: el linker interno de Go enlaza trozos de libc.a estáticos
+# (ej. strcasecmp) y al cargar webkit (que arrastra libresolv con IFUNC) el
+# loader muere con "unsatisfiable circular dependency". Con enlazado externo
+# (gcc + libc dinámica) el binario carga bien.
+go build -tags desktop,production -ldflags "-linkmode external" -o "$OUT" ./cmd/occtl-gui
 echo "[+] binario: $OUT"
 echo "    en runtime: LD_LIBRARY_PATH=$PREFIX/usr/lib/x86_64-linux-gnu $OUT"

@@ -10,3 +10,5 @@ tor-data/
 frontend/dist/
 build/
 node_modules/
+dist/
+occtl-gui-release
